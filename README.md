@@ -1,4 +1,4 @@
-# gxwtf_genbot_server
+# Guangxue GenBot
 
 配置环境变量
 
