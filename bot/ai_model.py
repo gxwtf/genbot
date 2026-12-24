@@ -66,6 +66,7 @@ class ResMLP(nn.Module):
 
 class Model:
     def __init__(self,device_name="cpu",ckpt_dir="./ai-bot/models/epoch5.pt"):
+        torch.set_num_threads(1)
         self.device = torch.device(device_name)
         self.model=ResMLP(96,5)
         self.model.to(self.device)

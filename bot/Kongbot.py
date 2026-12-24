@@ -156,7 +156,8 @@ class Generals(object):
         self.ctx = ctx
         
         # 使用管道而不是队列
-        self.parent_conn, self.child_conn = ctx.Pipe()
+        self.parent_conn = None
+        self.child_conn = None
         self._bot_process = None
         
     def init_map(self, map_width: int, map_height: int):
@@ -169,36 +170,55 @@ class Generals(object):
 
     def start_bot(self):
         """启动机器人进程"""
-        if self._bot_process is None or not self._bot_process.is_alive():
-            # 准备初始数据
-            start_data = {
-                'mapWidth': self._start_data['mapWidth'],
-                'mapHeight': self._start_data['mapHeight']
-            }
-            
-            # 启动机器人进程
-            self._bot_process = self.ctx.Process(
-                target=bot_worker,
-                args=(self.child_conn, start_data, self.color)
-            )
-            self._bot_process.daemon = True
-            self._bot_process.start()
+        # 跨局复用同一个 GBot 对象时，旧局的 worker 可能还活着，且保存着旧地图尺寸。
+        # 必须先把旧 worker 停掉，并为新一局创建全新的管道和进程。
+        if self._bot_process is not None:
+            self.stop_bot()
+
+        self.parent_conn, self.child_conn = self.ctx.Pipe()
+        self._seen_update = False
+        # 准备初始数据
+        start_data = {
+            'mapWidth': self._start_data['mapWidth'],
+            'mapHeight': self._start_data['mapHeight']
+        }
+        
+        # 启动机器人进程
+        self._bot_process = self.ctx.Process(
+            target=bot_worker,
+            args=(self.child_conn, start_data, self.color)
+        )
+        self._bot_process.daemon = True
+        self._bot_process.start()
+        # 父进程不再需要子端管道
+        try:
+            self.child_conn.close()
+        except Exception:
+            pass
+        self.child_conn = None
 
     def stop_bot(self):
         """停止机器人进程"""
         if self._bot_process and self._bot_process.is_alive():
             # 发送终止信号
             try:
-                self.parent_conn.send('STOP')
-            except:
+                if self.parent_conn is not None:
+                    self.parent_conn.send('STOP')
+            except Exception:
                 pass
             self._bot_process.join(timeout=1.0)
             if self._bot_process.is_alive():
                 self._bot_process.terminate()
-            try:
-                self.parent_conn.close()
-            except:
-                pass
+                self._bot_process.join(timeout=1.0)
+        self._bot_process = None
+        for conn_name in ('parent_conn', 'child_conn'):
+            conn = getattr(self, conn_name, None)
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                setattr(self, conn_name, None)
 
     def process_update(self, map_diff, turns_count, leader_board_data):
         """处理游戏更新，并向机器人进程发送更新数据"""
@@ -254,7 +274,7 @@ class Generals(object):
         
         # 将更新数据通过管道发送给机器人进程
         try:
-            if self._bot_process and self._bot_process.is_alive():
+            if self.parent_conn is not None and self._bot_process and self._bot_process.is_alive():
                 self.parent_conn.send(('update', update_data))
         except Exception as e:
             logging.error(f"Failed to send update to bot process: {e}")
@@ -265,7 +285,7 @@ class Generals(object):
         """处理移动请求"""
         try:
             # 检查是否有移动指令
-            if self.parent_conn.poll(0.1):  # 0.1秒超时
+            if self.parent_conn is not None and self.parent_conn.poll(0.1):  # 0.1秒超时
                 msg = self.parent_conn.recv()
                 if msg[0] == 'move':
                     return msg[1]
