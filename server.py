@@ -21,13 +21,14 @@ SERVER_URL = os.getenv('SERVER_URL', 'https://api.generals.gxwtf.cn')
 PORT = int(os.getenv('PORT', 1214))
 
 # 可用的机器人种类列表
-AVAILABLE_BOT_TYPES = ['AIgbot', 'Gbot', 'Kongbot']
+AVAILABLE_BOT_TYPES = ['AIgbot', 'Gbot', 'Kongbot', 'Tbot']
 
 # 每种 bot 的最大数量限制（AIgbot 有 AI 模型最吃 CPU）
 MAX_BOTS = {
     'AIgbot': 4,
     'Gbot': 8,
     'Kongbot': 4,
+    'Tbot': 2,
     '__total__': 12
 }
 
