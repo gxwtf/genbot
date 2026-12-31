@@ -174,6 +174,7 @@ class GBot_orig(GBotBase):
         self.should_or_not=False
         self.centre_dis=None
         self.rcnt=0
+        self.winrate=0.5
 
     def init_map(self, map_width: int, map_height: int):
         self.game_map = [
@@ -199,6 +200,7 @@ class GBot_orig(GBotBase):
         self.cities_cnt=[[1]*16,[0]*16]
         self.should_or_not=False
         self.rcnt=0
+        self.winrate=0.5
         
     def bfs(self, start: List[Tuple[int,int]], max_distance=9999) -> Dict[Tuple[int,int], int]:
         """广度优先搜索计算距离"""
@@ -665,7 +667,7 @@ class GBot_orig(GBotBase):
         # for debug
         # if self.turns_count%50==0 and self.turns_count>0:
         #     self.send_message("win rate "+format(win_rate, '.2f'))
-        
+        self.winrate=win_rate
         if self.turns_count%25==0 and win_rate>=0.65 and self.rcnt<=10:
             self.roast(len(self.leader_board_data)>2)
 
@@ -815,7 +817,7 @@ class GBot(GBot_orig):
 
     def handle_move(self):
         gres=super().handle_move()
-        if self.enable_ai and self.turns_count-self.last_rep>25:
+        if self.enable_ai and self.turns_count-self.last_rep>25 and self.winrate<0.75:
             print("ai")
             map_width = len(self.game_map)
             map_height = len(self.game_map[0])
