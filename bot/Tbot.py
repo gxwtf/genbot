@@ -193,7 +193,7 @@ class GBot_orig(GBotBase):
         self.game_mode=0
         self.dis2pg=None
         self.general_predictor = GeneralPrediction()
-        if map_height>23 or map_height>23:
+        if map_width>ORIGINAL_MAP_WIDTH or map_height>ORIGINAL_MAP_WIDTH:
             self.disable_ai=True
             self.game_state=np.zeros((map_width,map_height, MAP_CHANNELS)).astype('float32')
         self.previous_leaderboard = None
@@ -201,6 +201,9 @@ class GBot_orig(GBotBase):
         self.should_or_not=False
         self.rcnt=0
         self.winrate=0.5
+        self.enemy_visable=False
+        self.distab=None
+        self.centre_dis=None
         
     def bfs(self, start: List[Tuple[int,int]], max_distance=9999) -> Dict[Tuple[int,int], int]:
         """广度优先搜索计算距离"""
@@ -303,6 +306,11 @@ class GBot_orig(GBotBase):
                             min_distance = distance
                             nearest_threat = Point(nx, ny)
         
+        # 国王威胁检测按 ±10 格判断，但上面只在 ±map_height//2 内找威胁，
+        # 小地图上可能 defense_mode=True 却找不到 nearest_threat，这里直接放弃防御走法。
+        if nearest_threat is None:
+            return None
+
         best=None
         if min_distance<=8:
             distable=self.bfs([(self.king_position.x,self.king_position.y),(nearest_threat.x,nearest_threat.y)])
@@ -312,6 +320,8 @@ class GBot_orig(GBotBase):
         for source in defense_units:
             # 计算到威胁的路径
             #score=self.game_map[source.x][source.y].army_size*(16-abs(source.x-self.king_position.x)-abs(source.y-self.king_position.y))
+            if (source.x, source.y) not in distable:
+                continue
             score=self.game_map[source.x][source.y].army_size*(map_height-distable[source.x,source.y])
             path = self.find_interception_path(source, nearest_threat,distable)
             if path and len(path) > 1:
@@ -806,6 +816,17 @@ class GBot(GBot_orig):
             self.enable_ai=False
         else:
             self.enable_ai=True
+        # 同一个机器人进程会在同一房间连续打多局（run_bot 复用同一个 GBot 实例），
+        # 以下状态必须每局重置，否则上一局会污染下一局：
+        # - last_rep：上一局触发的“重复走法”冷却回合数，会让新一局开局几十甚至几百回合不启用 AI；
+        # - his_moves：上一局最后 4 步，可能让新一局误判重复；
+        # - online_agent：网络内部历史（army_stack / seen / last_observation 等）只在
+        #   timestep==0 时清空；若新一局开局没有调用 AI（被 last_rep 挡住），这些记忆会一直残留。
+        self.his_moves=[]
+        self.last_rep=-100
+        agent = getattr(self, "online_agent", None)
+        if agent is not None:
+            agent.reset()
         
     def patch_map(self, map_diff):
         # print(map_diff)
